@@ -1,0 +1,27 @@
+gitignore
+# Виртуальное окружение
+.venv/
+venv/
+env/
+
+# Переменные окружения и секреты
+.env
+
+# Python кэш
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Базы данных и логи
+*.db
+*.sqlite3
+*.log
+
+# Папка для локальных загрузок (если будем использовать)
+uploads/
+
+# Настройки IDE (PyCharm / VS Code)
+.idea/
+.vscode/
+.DS_Store
