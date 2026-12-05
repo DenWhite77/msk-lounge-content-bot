@@ -1,6 +1,6 @@
 import os
 from datetime import datetime
-from sqlalchemy import BigInteger, String, DateTime, select
+from sqlalchemy import String, DateTime, select, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DB_PATH = os.path.join(BASE_DIR, "bot.db")
 
-# Создаем асинхронный движок (пока SQLite, но легко заменить на Postgres)
+# Создаем асинхронный движок
 DATABASE_URL = f"sqlite+aiosqlite:///{DB_PATH}"
 engine = create_async_engine(DATABASE_URL, echo=False)
 
@@ -27,12 +27,20 @@ class Photo(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     file_id: Mapped[str] = mapped_column(String, unique=True, index=True)  # ID файла в Telegram
-    object_name: Mapped[str] = mapped_column(String, index=True)  # Тег объекта (например, "Серпуховская")
+    object_name: Mapped[str] = mapped_column(String, index=True)  # Тег объекта
     status: Mapped[str] = mapped_column(String, default="in_queue")  # in_queue / sent
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
-# Функция для инициализации базы (создания таблиц) при старте бота
+# Модель для хранения настроек бота
+class Setting(Base):
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[str] = mapped_column(String)
+
+
+# Функция для инициализации базы
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -46,25 +54,16 @@ async def add_photo(file_id: str, object_name: str):
         await session.commit()
 
 
-# Вспомогательная функция для получения статистики (сколько фото в очереди по объекту)
+# Вспомогательная функция для получения статистики
 async def get_stats():
     async with async_session() as session:
         stmt = select(Photo.object_name, Photo.status).where(Photo.status == "in_queue")
         result = await session.execute(stmt)
         rows = result.all()
-
         stats = {}
         for obj, _ in rows:
             stats[obj] = stats.get(obj, 0) + 1
         return stats
-
-
-# Модель для хранения настроек бота
-class Setting(Base):
-    __tablename__ = "settings"
-
-    key: Mapped[str] = mapped_column(String, primary_key=True)
-    value: Mapped[str] = mapped_column(String)
 
 
 # Функция для получения настройки
@@ -82,12 +81,38 @@ async def set_setting(key: str, value: str):
         stmt = select(Setting).where(Setting.key == key)
         result = await session.execute(stmt)
         setting = result.scalar_one_or_none()
-
         if setting:
             setting.value = value
         else:
             setting = Setting(key=key, value=value)
             session.add(setting)
-
         await session.commit()
-        
+
+
+# Получить список объектов, у которых есть фото в очереди
+async def get_unique_objects():
+    async with async_session() as session:
+        stmt = select(Photo.object_name).where(Photo.status == "in_queue").distinct()
+        result = await session.execute(stmt)
+        return [row[0] for row in result.all()]
+
+
+# Получить N фото из очереди для конкретного объекта
+async def get_photos_for_object(object_name: str, limit: int = 3):
+    async with async_session() as session:
+        stmt = select(Photo).where(
+            Photo.status == "in_queue",
+            Photo.object_name == object_name
+        ).order_by(Photo.created_at.asc()).limit(limit)
+        result = await session.execute(stmt)
+        return result.scalars().all()
+
+
+# Пометить фото как отправленные
+async def mark_photos_as_sent(photo_ids: list):
+    if not photo_ids:
+        return
+    async with async_session() as session:
+        stmt = update(Photo).where(Photo.id.in_(photo_ids)).values(status="sent")
+        await session.execute(stmt)
+        await session.commit()

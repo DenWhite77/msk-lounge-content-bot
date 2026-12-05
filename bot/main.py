@@ -1,7 +1,6 @@
 import asyncio
 import logging
 
-
 from aiogram import Bot, Dispatcher
 from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
@@ -9,6 +8,7 @@ from aiogram.client.default import DefaultBotProperties
 from bot.config import BOT_TOKEN
 from bot.handlers import start, upload, settings
 from bot.services.database import init_db
+from bot.services.scheduler import start_scheduler
 
 logging.basicConfig(
     level=logging.INFO,
@@ -29,10 +29,13 @@ async def main():
     )
     dp = Dispatcher()
 
-    # Подключаем роутеры: сначала upload (чтобы ловил фото), потом start (для команд)
+    # Подключаем роутеры
     dp.include_router(upload.router)
     dp.include_router(start.router)
     dp.include_router(settings.router)
+
+    # Запускаем планировщик
+    start_scheduler(bot)
 
     logger.info("Бот запущен и слушает сообщения.")
     await dp.start_polling(bot)
