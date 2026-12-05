@@ -21,4 +21,8 @@ if not BOT_TOKEN:
 if not TARGET_CHANNEL_ID:
     raise ValueError(f"ID канала для выбранного режима (IS_TEST_MODE={IS_TEST_MODE}) не найден!")
 
+# Читаем админов из .env (превращаем строку "123,456" в список чисел [123, 456])
+ADMIN_IDS_STR = os.getenv("ADMIN_IDS", "")
+ADMIN_IDS = [int(x.strip()) for x in ADMIN_IDS_STR.split(",") if x.strip().isdigit()]
+
 TIMEZONE = os.getenv("TIMEZONE", "Europe/Moscow")

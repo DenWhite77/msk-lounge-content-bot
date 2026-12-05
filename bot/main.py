@@ -6,8 +6,8 @@ from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
 
 from bot.config import BOT_TOKEN
-from bot.handlers import start
-from bot.services.database import init_db  # <-- Добавили импорт
+from bot.handlers import start, upload  # <-- Добавили upload
+from bot.services.database import init_db
 
 logging.basicConfig(
     level=logging.INFO,
@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 async def main():
     logger.info("Запуск бота...")
 
-    # Инициализация базы данных (создание таблиц, если их нет)
     await init_db()
     logger.info("База данных инициализирована.")
 
@@ -29,6 +28,8 @@ async def main():
     )
     dp = Dispatcher()
 
+    # Подключаем роутеры: сначала upload (чтобы ловил фото), потом start (для команд)
+    dp.include_router(upload.router)
     dp.include_router(start.router)
 
     logger.info("Бот запущен и слушает сообщения.")
