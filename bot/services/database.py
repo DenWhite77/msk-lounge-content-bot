@@ -57,3 +57,37 @@ async def get_stats():
         for obj, _ in rows:
             stats[obj] = stats.get(obj, 0) + 1
         return stats
+
+
+# Модель для хранения настроек бота
+class Setting(Base):
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[str] = mapped_column(String)
+
+
+# Функция для получения настройки
+async def get_setting(key: str, default: str = None):
+    async with async_session() as session:
+        stmt = select(Setting).where(Setting.key == key)
+        result = await session.execute(stmt)
+        setting = result.scalar_one_or_none()
+        return setting.value if setting else default
+
+
+# Функция для сохранения/обновления настройки
+async def set_setting(key: str, value: str):
+    async with async_session() as session:
+        stmt = select(Setting).where(Setting.key == key)
+        result = await session.execute(stmt)
+        setting = result.scalar_one_or_none()
+
+        if setting:
+            setting.value = value
+        else:
+            setting = Setting(key=key, value=value)
+            session.add(setting)
+
+        await session.commit()
+        
