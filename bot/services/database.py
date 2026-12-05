@@ -116,3 +116,46 @@ async def mark_photos_as_sent(photo_ids: list):
         stmt = update(Photo).where(Photo.id.in_(photo_ids)).values(status="sent")
         await session.execute(stmt)
         await session.commit()
+
+
+# Модель для рилс
+class Reel(Base):
+    __tablename__ = "reels"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    object_name: Mapped[str] = mapped_column(String, index=True)
+    scheduled_date: Mapped[str] = mapped_column(String)  # Формат "YYYY-MM-DD"
+    status: Mapped[str] = mapped_column(String, default="pending")  # pending / done
+
+
+# Добавить рилс
+async def add_reel(object_name: str, scheduled_date: str):
+    async with async_session() as session:
+        new_reel = Reel(object_name=object_name, scheduled_date=scheduled_date)
+        session.add(new_reel)
+        await session.commit()
+
+
+# Получить все ожидающие рилс
+async def get_pending_reels():
+    async with async_session() as session:
+        stmt = select(Reel).where(Reel.status == "pending").order_by(Reel.scheduled_date.asc())
+        result = await session.execute(stmt)
+        return result.scalars().all()
+
+
+# Получить рилс на сегодня
+async def get_today_reels(date_str: str):
+    async with async_session() as session:
+        stmt = select(Reel).where(Reel.scheduled_date == date_str, Reel.status == "pending")
+        result = await session.execute(stmt)
+        return result.scalars().all()
+
+
+# Отметить рилс как выполненный
+async def mark_reel_done(reel_id: int):
+    async with async_session() as session:
+        stmt = update(Reel).where(Reel.id == reel_id).values(status="done")
+        await session.execute(stmt)
+        await session.commit()
+        

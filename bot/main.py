@@ -6,7 +6,7 @@ from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
 
 from bot.config import BOT_TOKEN
-from bot.handlers import start, upload, settings
+from bot.handlers import start, upload, settings, send_now, reels  # <-- Добавили reels
 from bot.services.database import init_db
 from bot.services.scheduler import start_scheduler
 
@@ -33,6 +33,8 @@ async def main():
     dp.include_router(upload.router)
     dp.include_router(start.router)
     dp.include_router(settings.router)
+    dp.include_router(send_now.router)
+    dp.include_router(reels.router)  # <-- Подключили роутер рилс
 
     # Запускаем планировщик
     start_scheduler(bot)
