@@ -1,6 +1,6 @@
 import os
 from datetime import datetime
-from sqlalchemy import String, DateTime, select, update
+from sqlalchemy import String, DateTime, select, update, delete
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
@@ -49,9 +49,21 @@ async def init_db():
 # Вспомогательная функция для добавления фото
 async def add_photo(file_id: str, object_name: str):
     async with async_session() as session:
-        new_photo = Photo(file_id=file_id, object_name=object_name)
-        session.add(new_photo)
-        await session.commit()
+        # Проверяем, есть ли уже такое фото в базе
+        stmt = select(Photo).where(Photo.file_id == file_id)
+        result = await session.execute(stmt)
+        existing_photo = result.scalar_one_or_none()
+
+        if existing_photo:
+            # Если фото уже есть, просто обновляем ему объект и статус (на случай, если переносим)
+            existing_photo.object_name = object_name
+            existing_photo.status = "in_queue"  # Возвращаем в очередь, если оно было отправлено
+            await session.commit()
+        else:
+            # Если фото нет, добавляем новое
+            new_photo = Photo(file_id=file_id, object_name=object_name)
+            session.add(new_photo)
+            await session.commit()
 
 
 # Вспомогательная функция для получения статистики
@@ -158,4 +170,43 @@ async def mark_reel_done(reel_id: int):
         stmt = update(Reel).where(Reel.id == reel_id).values(status="done")
         await session.execute(stmt)
         await session.commit()
-        
+
+
+# Удалить все фото из очереди (статус in_queue)
+async def clear_queue():
+    async with async_session() as session:
+        stmt = delete(Photo).where(Photo.status == "in_queue")
+        result = await session.execute(stmt)
+        await session.commit()
+        return result.rowcount # Возвращаем количество удаленных записей
+
+# Удалить все отправленные фото (статус sent) — архив
+async def clear_archive():
+    async with async_session() as session:
+        stmt = delete(Photo).where(Photo.status == "sent")
+        result = await session.execute(stmt)
+        await session.commit()
+        return result.rowcount
+
+# Полностью очистить всю таблицу фото
+async def clear_all_photos():
+    async with async_session() as session:
+        stmt = delete(Photo)
+        result = await session.execute(stmt)
+        await session.commit()
+        return result.rowcount
+
+
+# Удалить рилс по ID
+async def delete_reel(reel_id: int):
+    async with async_session() as session:
+        stmt = delete(Reel).where(Reel.id == reel_id)
+        await session.execute(stmt)
+        await session.commit()
+
+# Пометить рилс как выполненный (чтобы он исчез из списка будущих)
+async def mark_reel_done(reel_id: int):
+    async with async_session() as session:
+        stmt = update(Reel).where(Reel.id == reel_id).values(status="done")
+        await session.execute(stmt)
+        await session.commit()

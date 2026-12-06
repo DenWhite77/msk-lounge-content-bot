@@ -83,25 +83,43 @@ async def send_daily_album(bot: Bot, force: bool = False):
 
 
 async def send_reel_reminders(bot: Bot):
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    today_reels = await get_today_reels(today_str)
+    is_enabled = await get_setting("reel_reminders_enabled", "True")
+    if is_enabled != "True":
+        return
 
+    target_time_str = await get_setting("reel_time", "09:00")
+    target_time = datetime.strptime(target_time_str, "%H:%M").time()
+    current_time = datetime.now().time()
+
+    # Проверяем, наступило ли нужное время (с точностью до минуты)
+    if current_time.hour != target_time.hour or current_time.minute != target_time.minute:
+        return
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    last_reminder_key = f"last_reel_reminder_{today_str}"
+
+    # Если мы уже отправляли сегодня - выходим
+    if await get_setting(last_reminder_key, "False") == "True":
+        return
+
+    today_reels = await get_today_reels(today_str)
     if not today_reels:
         return
 
-    # Формируем текст напоминания
     text = "🔔 <b>Напоминание о рилсах на сегодня:</b>\n\n"
     for r in today_reels:
         text += f"• Объект: <b>{r.object_name}</b>\n"
     text += "\nНе забудь выложить их в Instagram! 📱"
 
-    # Отправляем всем админам (тебе и Лере)
     for user_id in ADMIN_IDS:
         try:
             await bot.send_message(chat_id=user_id, text=text)
-            logger.info(f"Напоминание о рилсах отправлено пользователю {user_id}.")
         except Exception as e:
             logger.error(f"Не удалось отправить напоминание {user_id}: {e}")
+
+    # СТАВИМ ФЛАГ, ЧТО СЕГОДНЯ УЖЕ ОТПРАВИЛИ
+    await set_setting(last_reminder_key, "True")
+    logger.info(f"Напоминания о рилсах отправлены за {today_str}.")
 
 
 def start_scheduler(bot: Bot):
@@ -112,12 +130,12 @@ def start_scheduler(bot: Bot):
         args=[bot]
     )
 
-    # 2. Утреннее напоминание о рилсах (каждый день в 09:00 МСК)
+    # 2. Проверка напоминаний о рилсах (каждую минуту)
     scheduler.add_job(
         send_reel_reminders,
-        CronTrigger(hour='9', minute='0'),
+        CronTrigger(minute='*'), # <-- Звездочка означает "каждую минуту"
         args=[bot]
     )
 
     scheduler.start()
-    logger.info("Планировщик запущен (рассылка + напоминания о рилсах).")
+    logger.info("Планировщик запущен (рассылка + проверка напоминаний).")

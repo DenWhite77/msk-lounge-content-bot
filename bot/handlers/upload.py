@@ -1,77 +1,82 @@
 import asyncio
+from datetime import datetime, timedelta
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
 from bot.config import ADMIN_IDS
 from bot.services.database import add_photo
+from bot.keyboards import OBJECTS
 
 router = Router()
 
-OBJECTS = [
-    "Серпуховская", "Мытищи", "Крылатское", "Ленинский",
-    "Чертаново", "Ходынка", "Митино", "Бережковская", "Общий аккаунт"
-]
-
-# Хранилище: {group_id: [список file_id]}
-temp_photos = {}
+# Хранилище: {user_id: [(file_id, timestamp), ...]}
+user_photos = {}
+# Флаги для отправки меню: {user_id: bool}
+menu_sent = {}
 
 
-def get_objects_keyboard(group_id):
+def get_objects_keyboard(user_id):
     keyboard = []
     for i in range(0, len(OBJECTS), 2):
         row = [
-            InlineKeyboardButton(text=obj, callback_data=f"obj_{obj}_{group_id}")
+            InlineKeyboardButton(text=obj, callback_data=f"obj_{obj}_{user_id}")
             for obj in OBJECTS[i:i + 2]
         ]
         keyboard.append(row)
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-# Фоновая задача для отправки меню после сбора альбома
-async def send_menu_after_delay(message: Message, group_id):
-    await asyncio.sleep(1.0)  # Ждем 1 секунду, чтобы собрать все фото
+@router.message((F.photo | F.video) & (F.from_user.id.in_(ADMIN_IDS)))
+async def handle_media(message: Message):
+    user_id = message.from_user.id
 
-    if group_id in temp_photos and temp_photos[group_id]:
-        # Отправляем меню только один раз
+    if user_id not in user_photos:
+        user_photos[user_id] = []
+
+    # Сохраняем file_id и время получения
+    if message.photo:
+        user_photos[user_id].append((message.photo[-1].file_id, datetime.now()))
+    elif message.video:
+        user_photos[user_id].append((message.video.file_id, datetime.now()))
+
+    # Если меню еще не отправлено этому пользователю — отправляем СРАЗУ
+    if user_id not in menu_sent:
+        menu_sent[user_id] = True
         await message.answer(
-            f"Получено {len(temp_photos[group_id])} фото.\nК какому объекту они относятся?",
-            reply_markup=get_objects_keyboard(group_id)
+            "К какому объекту относятся эти файлы? (можно отправить еще, я подожду)",
+            reply_markup=get_objects_keyboard(user_id)
         )
-
-
-@router.message(F.photo & (F.from_user.id.in_(ADMIN_IDS)))
-async def handle_photo(message: Message):
-    group_id = message.media_group_id or message.message_id
-
-    if group_id not in temp_photos:
-        temp_photos[group_id] = []
-        # Если это первый файл из группы (или одиночное фото), запускаем таймер на отправку меню
-        asyncio.create_task(send_menu_after_delay(message, group_id))
-
-    temp_photos[group_id].append(message.photo[-1].file_id)
 
 
 @router.callback_query(F.data.startswith("obj_"))
 async def process_object_selection(callback: CallbackQuery):
-    parts = callback.data.split("_", 2)  # split с maxsplit=2, чтобы не ломать названия с подчеркиваниями (если будут)
+    parts = callback.data.split("_", 2)
     obj_name = parts[1]
-    group_id_str = parts[2]
+    user_id = int(parts[2])
 
-    # Ищем ключ в словаре (он может быть строкой или числом)
-    group_id = group_id_str
-    if group_id not in temp_photos and group_id.isdigit():
-        group_id = int(group_id_str)
-
-    if group_id not in temp_photos:
-        await callback.answer("Ошибка: фото не найдено. Отправьте заново.", show_alert=True)
+    if user_id not in user_photos or not user_photos[user_id]:
+        await callback.answer("❌ Ошибка: файлы не найдены. Отправьте заново.", show_alert=True)
         return
 
-    file_ids = temp_photos.pop(group_id)
+    # Забираем все фото, которые пришли за последние 60 секунд
+    now = datetime.now()
+    recent_photos = [
+        file_id for file_id, ts in user_photos[user_id]
+        if (now - ts).total_seconds() < 60
+    ]
 
-    for file_id in file_ids:
+    if not recent_photos:
+        await callback.answer("❌ Файлы устарели. Отправьте заново.", show_alert=True)
+        return
+
+    # Очищаем хранилище
+    user_photos[user_id] = []
+    menu_sent.pop(user_id, None)
+
+    for file_id in recent_photos:
         await add_photo(file_id, obj_name)
 
     await callback.message.edit_text(
-        f"✅ {len(file_ids)} фото успешно добавлены в очередь объекта: <b>{obj_name}</b>"
+        f"✅ {len(recent_photos)} файлов успешно добавлены в очередь объекта: <b>{obj_name}</b>"
     )
     await callback.answer()
